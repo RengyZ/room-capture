@@ -102,3 +102,31 @@ export const HOUSE_CHECKS = [
   ['json', 'Copy of this app saved in Files'],
   ['keepphone', 'Nothing deleted from the iPhone'],
 ];
+
+// The simple way: one photo at a time. `view` = example picture and spot on the map (shots.js). `many` = one or more.
+const same = 'Walk to the next corner, with the wall on your left. Back into it and aim at the corner across the room.';
+export const EASY = [
+  { id: 'door', view: 'door', title: 'From the door', text: 'Stand in the doorway. Get as much of the room in as you can.' },
+  { id: 'c1', view: 'c1', title: 'Corner 1', text: 'Back into the corner left of the door. Aim at the corner across the room.' },
+  { id: 'c2', view: 'c2', title: 'Corner 2', text: same }, { id: 'c3', view: 'c3', title: 'Corner 3', text: same }, { id: 'c4', view: 'c4', title: 'Corner 4', text: same },
+  { id: 'wa', view: 'wa', title: 'Wall across from the door', text: 'Back against the opposite wall. Hold the phone straight.' },
+  { id: 'wb', view: 'wb', title: 'Wall on the right', text: 'Right when you come in. Back against the opposite wall.' },
+  { id: 'wc', view: 'wc', title: 'Wall with the door', text: 'Go to the other side of the room and look back at the door.' },
+  { id: 'wd', view: 'wd', title: 'Wall on the left', text: 'Left when you come in. Back against the opposite wall.' },
+  { id: 'floor', view: 'floor', title: 'Floor', text: 'Point the phone down. Get as much floor in as you can.' },
+  { id: 'ceiling', view: 'ceiling', title: 'Ceiling', text: 'Point the phone up. Get the lamp in too.' },
+  { id: 'window', view: 'window', title: 'Window', text: 'The whole window with its frame. One photo per window.', many: 'window' },
+  { id: 'doors', view: 'doors', title: 'Door', text: 'Door closed, the whole door in the picture. One photo per door.', many: 'door' },
+  { id: 'furniture', view: 'furniture', title: 'Furniture', text: 'Every big piece, a little from the side. Once from the left, once from the right.', many: 'photo' },
+  { id: 'close', view: 'close', title: 'Floor up close', text: 'Lay an A4 sheet on the floor and photograph it from above. It shows the real size.' },
+  { id: 'size', kind: 'size', title: 'Three sizes', text: 'With a tape, in centimetres.' },
+  { id: 'video', kind: 'video', title: 'One slow video', text: 'Use the Camera app for this one.', must: false },
+];
+export const EASY_STAIRS = [
+  { id: 'bottom', title: 'From the bottom', text: 'Stand 2 m before the first step. Get the whole stairs in.' }, { id: 'top', title: 'From the top', text: 'Look down the stairs from the top.' },
+  { id: 'side', title: 'From the side', text: 'If you can see them from the side. Otherwise from halfway up.' }, { id: 'step', title: 'One step up close', text: 'Lay an A4 sheet on a step and photograph it.' }, { id: 'video', kind: 'video', title: 'One slow video', text: 'Use the Camera app for this one.', must: false },
+];
+export const EASY_OUTSIDE = [
+  ...['Front', 'Front right corner', 'Right side', 'Back right corner', 'Back', 'Back left corner', 'Left side', 'Front left corner'].map((title, i) => ({ id: 'o' + (i + 1), title, text: 'Step back until the ground and the roof are both in the picture.' })),
+  { id: 'video', kind: 'video', title: 'One slow video', text: 'Use the Camera app for this one.', must: false },
+];

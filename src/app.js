@@ -1,6 +1,8 @@
 import { DIAGRAMS, DIAGRAM_CSS } from './diagrams.js';
 import { LENS, LOOPS, roomPlan, expectedDiagonal } from './geometry.js';
-import { SETTINGS, PHOTO_RULES, GUIDE, STEPS, STAIRS_STEP, STAIR_ORDER, ROOM_TYPES, EXTRA_BY_TYPE, HOUSE_NUMBERS, HOUSE_CHECKS } from './content.js';
+import { SETTINGS, PHOTO_RULES, GUIDE, STEPS, STAIRS_STEP, STAIR_ORDER, ROOM_TYPES, EXTRA_BY_TYPE, HOUSE_NUMBERS, HOUSE_CHECKS, EASY, EASY_STAIRS, EASY_OUTSIDE } from './content.js';
+import { VIEWS } from './shots.js';
+import * as pics from './photos.js';
 import { icon } from './icons.js';
 import * as store from './store.js';
 
@@ -57,7 +59,12 @@ function open(r, s) {
   for (const o of r.openings) { const need = ['left', 'width', 'right', 'height', o.kind === 'Window' ? 'sill' : 'depth'].filter(k => !o[k]).length, q = openingCheck(r, o); if (need) out.push(`${o.kind} ${o.id}: ${need} number${need > 1 ? 's' : ''}`); else if (q && q.cls !== 'ok') out.push(`${o.kind} ${o.id} does not fit`); }
   return out;
 }
-const musts = r => stepsOf(r).filter(s => s.must && open(r, s).length);
+const easyOf = r => (r.type === 'Stairs' ? EASY_STAIRS : r.type === 'Outside' ? EASY_OUTSIDE : EASY);
+const shot = (r, id) => ((r.shots ||= {})[id] ||= { n: 0 });
+const has = (r, s) => { const x = r.shots?.[s.id]; return s.kind === 'size' ? !!(r.measure.A && r.measure.B && r.measure.H1) : !!(x && (x.n || x.done || x.none)); };
+const left = r => easyOf(r).filter(s => !has(r, s)), musts = r => left(r).filter(s => s.must !== false);
+const taken = r => Object.values(r.shots || {}).reduce((a, x) => a + (x.n || 0), 0);
+const exact = r => stepsOf(r).filter(s => s.must && open(r, s).length);
 const nextStep = r => stepsOf(r).find(s => live(r, s.id)) || stepsOf(r).find(s => open(r, s).length);
 
 /* ---------- pieces ---------- */
@@ -77,37 +84,63 @@ const plan = r => { const s = Math.min(58 / r.w, 38 / r.d), w = r.w * s, d = r.d
 /* ---------- pages: each returns [page, button at the bottom] ---------- */
 const S = {};
 S.rooms = () => {
-  const d = D(), set = SETTINGS.filter(s => d.settings[s.id]).length, fin = d.rooms.filter(r => !musts(r).length).length;
-  const b = d.backup, touch = navigator.standalone === false && matchMedia('(pointer:coarse)').matches;
-  let h = bar('', `<button class="pill" data-go="#/guide">Guide</button>`) + head('Rooms', d.rooms.length ? `${fin} of ${d.rooms.length} finished` : 'Start with one test room.');
+  const d = D(), fin = d.rooms.filter(r => !musts(r).length).length, b = d.backup, touch = navigator.standalone === false && matchMedia('(pointer:coarse)').matches;
+  let h = bar('') + head('Rooms', d.rooms.length ? `${fin} of ${d.rooms.length} finished` : 'Pick one room to start with. The app shows you every photo.');
   if (touch) h += `<section class="ticket"><div class="steps"><div class="st now"><span class="c">${icon('phone')}</span><span class="w"><b>First: add this to your Home Screen</b><small>Share, then Add to Home Screen. Open it from there from now on.</small></span></div></div></section>`;
-  if (set < SETTINGS.length) h += `<section class="ticket"><div class="steps">${step('now', 'phone', 'Set up the iPhone', `${set} of ${SETTINGS.length} done`, 'data-go="#/settings"')}</div></section>`;
+  if (!d.rooms.length) h += '<img class="hero" src="examples/door.webp" alt="A living room seen from the door">';
   for (const f of d.floors) {
     const rs = d.rooms.filter(r => r.floor === f.id); if (!rs.length) continue;
-    h += `${d.floors.length > 1 ? `<h2 class="over">${esc(f.name)}</h2>` : ''}<section class="ticket"><div class="steps line">` + rs.map(r => { const all = stepsOf(r), n = all.filter(s => !open(r, s).length).length, nx = nextStep(r); return step(!musts(r).length ? 'done' : n ? 'now' : '', !musts(r).length ? 'check' : r.type.replace(' ', ''), r.name, !musts(r).length ? 'Finished' : n ? `Next: ${nx.title}` : 'Not started', `data-go="#/room/${r.id}"`, `<span class="n">${n}/${all.length}</span>`); }).join('') + '</div></section>';
+    h += `${d.floors.length > 1 ? `<h2 class="over">${esc(f.name)}</h2>` : ''}<section class="ticket"><div class="steps line">` + rs.map(r => { const all = easyOf(r), l = left(r), ok = !musts(r).length; return step(ok ? 'done' : l.length < all.length ? 'now' : '', ok ? 'check' : r.type.replace(' ', ''), r.name, ok ? (r.saved?.n === taken(r) ? 'Finished and saved' : 'Finished. Save the photos') : l.length < all.length ? `Next: ${l[0].title}` : 'Not started', `data-go="#/room/${r.id}"`, `<span class="n">${all.length - l.length}/${all.length}</span>`); }).join('') + '</div></section>';
   }
-  if (d.rooms.length) h += `<div class="boxes"><button data-go="#/leave">${icon('leave')}<span><b>Before you leave</b><small>What is still missing</small></span></button><button data-go="#/copy">${icon('save')}<span><b>Save a copy</b><small>${b.at ? `Last one ${ago(b.at)}` : 'Not saved yet'}</small></span></button></div>`;
-  return [h, go('Add a room', 'data-go="#/new"', 'plus')];
+  if (d.rooms.length) h += `<div class="boxes"><button data-go="#/leave">${icon('leave')}<span><b>Before you leave</b><small>What is still missing</small></span></button><button data-go="#/copy">${icon('save')}<span><b>Save the numbers</b><small>${b.at ? `Last time ${ago(b.at)}` : 'Not saved yet'}</small></span></button></div>`;
+  return [h, go(d.rooms.length ? 'Add a room' : 'Pick a room', 'data-go="#/new"', d.rooms.length ? 'plus' : 'arrow')];
 };
-S.new = () => [`${bar('#/')}${head('New room', 'A rough size is enough.')}<form class="ticket" data-form="room" id="nr"><div class="stack">
-  <label class="f"><span>Kind</span><select name="type">${ROOM_TYPES.map(t => `<option>${t}</option>`).join('')}</select></label>
-  <label class="f"><span>Name</span><input name="name" autocomplete="off" placeholder="Same as the kind"></label>
-  <label class="f"><span>Floor</span><select name="floor">${D().floors.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}<option value="+">Another floor…</option></select></label>
-  <div class="nums two"><label class="f"><span>Length, metres</span><input name="w" inputmode="decimal" autocomplete="off" placeholder="5"></label><label class="f"><span>Width, metres</span><input name="d" inputmode="decimal" autocomplete="off" placeholder="4"></label></div></div></form>`,
-  go('Add', 'form="nr"', 'plus')];
+let floorPick = null;
+S.new = () => { const fs = D().floors, at = floorPick && fs.some(f => f.id === floorPick) ? floorPick : fs[0].id; return [`${bar('#/')}${head('Which room?')}<div class="pills">${fs.map(f => `<button class="pill ${f.id === at ? 'on' : ''}" data-act="floor:${f.id}">${esc(f.name)}</button>`).join('')}<button class="pill" data-act="floor:+">${icon('plus')}Floor</button></div><section class="ticket"><div class="steps">${[...ROOM_TYPES, 'Outside'].map(t => step('', t === 'Outside' ? 'Attic' : t.replace(' ', ''), t, '', `data-act="addroom:${t}"`)).join('')}</div></section>`, '']; };
+
+/* ---------- the simple way ---------- */
+const photo = (key, small) => `<img data-photo="${key}" data-small="${small ? 1 : ''}" alt="Your photo">`;
 S.room = id => {
+  const r = roomOf(id); if (!r) return S.rooms(); const all = easyOf(r), l = left(r), m = musts(r), n = taken(r), saved = n && r.saved?.n === n;
+  const tiles = all.map(s => { const on = has(r, s), x = r.shots?.[s.id]; return `<button class="tile ${on ? 'done' : s === l[0] ? 'now' : ''}" data-go="#/shot/${r.id}/${s.id}"><span class="im">${x?.n ? photo(`${r.id}/${s.id}/1`, 1) : s.view ? `<img src="examples/${s.view}.webp" alt="">` : icon(s.kind === 'size' ? 'measure' : s.kind === 'video' ? 'video' : 'camera')}${on ? `<i>${icon('check')}</i>` : ''}</span><b>${esc(s.title)}${x?.n > 1 ? ` (${x.n})` : ''}</b></button>`; }).join('');
+  return [`${bar('#/', n ? `<button class="pill" data-act="share:${r.id}">${icon('save')}${saved ? 'Saved' : 'Save photos'}</button>` : '')}${head(r.name, m.length ? `${m.length} still missing` : l.length ? 'Enough to build this room. The video makes it more real.' : 'Nothing is missing.')}<section class="ticket"><div class="tiles">${tiles}</div></section>
+  <button class="quiet" data-go="#/more/${r.id}">Make it more exact (later)</button><button class="quiet low" data-act="delroom:${r.id}">Delete room</button>`, l.length ? go(l.length === all.length ? 'Start' : `Next: ${l[0].title}`, `data-go="#/shot/${r.id}/${l[0].id}"`) : saved ? go('All rooms', 'data-go="#/"', 'check') : go('Save the photos', `data-act="share:${r.id}"`, 'save')];
+};
+// Where to stand, on top of the example room seen from above.
+const spot = v => { const { at, to } = VIEWS[v], X = x => 50 + ((x - 2.6) / 6.776) * 100, Y = z => 37.5 + ((z - 2.1) / 5.082) * 75, a = Math.atan2(to[2] - at[2], to[0] - at[0]), R = 30, p = k => `${X(at[0]) + R * Math.cos(a + k)} ${Y(at[2]) + R * Math.sin(a + k)}`; return `<div class="map"><img src="examples/map.webp" alt="The example room from above"><svg viewBox="0 0 100 75"><path class="cone" d="M${X(at[0])} ${Y(at[2])}L${p(-0.625)}A${R} ${R} 0 0 1 ${p(0.625)}Z"/><circle cx="${X(at[0])}" cy="${Y(at[2])}" r="4.2"/></svg></div>`; };
+const cam = (r, s, label, cls = 'go') => `<label class="${cls}">${esc(label)}${icon('camera')}<input type="file" accept="image/*" capture="environment" data-shot="${r.id}/${s.id}" hidden></label>`;
+S.shot = (id, sid) => {
+  const r = roomOf(id), all = r && easyOf(r), s = all?.find(x => x.id === sid); if (!s) return S.rooms();
+  const i = all.indexOf(s), x = r.shots?.[sid] || { n: 0 }, on = has(r, s), nx = all.slice(i + 1).find(q => !has(r, q)) || left(r).find(q => q !== s), key = `${r.id}:${sid}`;
+  const onward = nx ? go(`Next: ${nx.title}`, `data-go="#/shot/${r.id}/${nx.id}"`) : go('Back to the room', `data-go="#/room/${r.id}"`, 'check');
+  let h = bar(`#/room/${r.id}`, `<span class="count">${i + 1} of ${all.length}</span>`) + head(s.title, s.text);
+  if (s.kind === 'size') return [`${h}<section class="ticket"><div class="stack">${num('Wall across from the door', 'measure.A', r.measure.A)}${num('Wall on the right', 'measure.B', r.measure.B)}${num('Floor to ceiling', 'measure.H1', r.measure.H1)}</div></section>`, onward];
+  if (s.kind === 'video') return [`${h}<section class="ticket">${list(['Open the Camera app and choose Video. Hold the phone sideways.', 'Start at the door. Walk once around the room, close to the walls, looking at the middle.', 'Very slowly: about one minute. End where you started.'])}</section><section class="ticket"><div class="steps tick">${tick(x.done, 'I made the video', `video:${key}`)}</div></section>`, onward];
+  if (x.n) return [`${h}<section class="ticket shots">${Array.from({ length: x.n }, (_, k) => `<div class="big">${photo(`${r.id}/${sid}/${k + 1}`)}</div>`).join('')}<div class="say ${x.warn ? 'bad' : 'ok'}"><i></i>${esc(x.warn || 'Looks good. Is everything in it, like in the example?')}</div></section><div class="pills"><button class="pill" data-act="retake:${key}">Delete ${x.n > 1 ? 'the last one' : 'and retake'}</button>${s.many ? cam(r, s, `One more ${s.many}`, 'pill') : ''}</div>${s.view ? `<h2 class="over">Example</h2><section class="ticket shots"><div class="big"><img src="examples/${s.view}.webp" alt="Example photo"></div></section>` : ''}`, onward];
+  h += s.view ? `<section class="ticket shots"><div class="big"><img src="examples/${s.view}.webp" alt="Example photo"><em>Example</em></div><div class="how">${spot(s.view)}<ul class="do"><li>Stand at the dot</li><li>Phone sideways</li><li>Hold still</li></ul></div></section>` : `<section class="ticket">${list(['Phone sideways', 'Hold still', 'Everything in the picture'])}</section>`;
+  if (s.many && s.many !== 'door') h += `<button class="quiet" data-act="none:${key}">${x.none ? 'There is one after all' : `This room has no ${s.title.toLowerCase()}`}</button>`;
+  return [h, x.none ? onward : cam(r, s, 'Take photo')];
+};
+// Example pictures are ready at once; your own come out of storage a moment later.
+const urls = new Map();
+async function showPhotos() { for (const el of document.querySelectorAll('img[data-photo]')) { const k = el.dataset.photo, small = el.dataset.small, id = k + small; if (!urls.has(id)) { const v = await pics.get(k).catch(() => null); if (!v) { el.replaceWith(Object.assign(document.createElement('span'), { className: 'gone', textContent: 'Not on this phone' })); continue; } urls.set(id, URL.createObjectURL(small ? v.small : v.blob)); } el.src = urls.get(id); } }
+const forget = k => { for (const id of [k, k + '1']) if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } };
+let ready = null; // files of the open room, read beforehand because iPhones only allow sharing right after a tap
+async function prepare() { const r = room(); ready = null; if (!r || !taken(r)) return; const id = r.id, l = await pics.ofRoom(id); if (room()?.id === id) ready = { id, files: l.map(p => new File([p.blob], `${p.key.replace(/\//g, '_')}.${/png/.test(p.blob.type) ? 'png' : /hei/.test(p.blob.type) ? 'heic' : 'jpg'}`, { type: p.blob.type || 'image/jpeg' })) }; }
+
+/* ---------- the exact way ---------- */
+S.more = id => {
   const r = roomOf(id); if (!r) return S.rooms();
-  const nx = nextStep(r);
+  const nx = nextStep(r), set = SETTINGS.filter(s => D().settings[s.id]).length;
   const rows = stepsOf(r).map(s => { const o = open(r, s), p = r.steps[s.id]?.passes.at(-1), on = !o.length; const sub = live(r, s.id) ? 'Running' : on && p?.end ? `${clock(p.start)}–${clock(p.end)}` : s.kind === 'measure' && Object.keys(r.measure).length && !on ? `${o.length} thing${o.length > 1 ? 's' : ''} missing` : s.sub || (s.must ? '' : 'If you want to move it later'); return step(on ? 'done' : s === nx ? 'now' : '', s.id, s.title, sub, `data-go="#/room/${r.id}/${s.id}"`); }).join('');
-  return [`${bar('#/')}<section class="ticket" style="margin-top:22px"><div class="id">${plan(r)}<div><h2>${esc(r.name)}</h2><span class="code">${r.id}</span><small>about ${total(r)} photos</small></div></div><hr><div class="steps line">${rows}</div></section>
-  <section class="ticket"><label class="f"><span>Good to know</span><textarea data-text="notes" placeholder="What is behind this wall, what was changed and when">${esc(r.notes)}</textarea></label></section>
-  <button class="quiet" data-act="delroom:${r.id}">Delete room</button>`, nx ? go(live(r, nx.id) ? `Back to ${nx.title}` : nx.title, `data-go="#/room/${r.id}/${nx.id}"`) : go('Room finished', 'data-go="#/"', 'check')];
+  return [`${bar(`#/room/${r.id}`, '<button class="pill" data-go="#/guide">Guide</button>')}${head('More exact', 'About 220 photos and a tape. Only if the simple way is not enough.')}<section class="ticket"><div class="steps">${step(set < SETTINGS.length ? 'now' : 'done', 'phone', 'Set up the iPhone', `${set} of ${SETTINGS.length} done`, 'data-go="#/settings"')}</div></section><section class="ticket"><div class="id">${plan(r)}<div><h2>${esc(r.name)}</h2><span class="code">${r.id}</span><small>about ${total(r)} photos</small></div></div><hr><div class="steps line">${rows}</div></section>
+  <section class="ticket"><label class="f"><span>Good to know</span><textarea data-text="notes" placeholder="What is behind this wall, what was changed and when">${esc(r.notes)}</textarea></label></section>`, nx ? go(live(r, nx.id) ? `Back to ${nx.title}` : nx.title, `data-go="#/room/${r.id}/${nx.id}"`) : go('Finished', `data-go="#/room/${r.id}"`, 'check')];
 };
 S.step = (id, sid) => {
   const r = roomOf(id), all = r && stepsOf(r), s = all?.find(x => x.id === sid); if (!s) return S.rooms();
   const x = st(r, sid), g = GUIDE.find(q => q.id === s.guide), after = all.slice(all.indexOf(s) + 1).find(q => open(r, q).length), key = `${r.id}:${sid}`;
-  const onward = after ? go(after.title, `data-go="#/room/${r.id}/${after.id}"`) : go('Back to the room', `data-go="#/room/${r.id}"`, 'check');
-  const top = bar(`#/room/${r.id}`, x.done && s.kind === 'photo' && !live(r, sid) ? `<button class="pill" data-act="start:${key}">Do it again</button>` : '');
+  const onward = after ? go(after.title, `data-go="#/room/${r.id}/${after.id}"`) : go('Back to the list', `data-go="#/more/${r.id}"`, 'check');
+  const top = bar(`#/more/${r.id}`, x.done && s.kind === 'photo' && !live(r, sid) ? `<button class="pill" data-act="start:${key}">Do it again</button>` : '');
 
   if (s.kind === 'check') return [`${top}${head(s.title, sid === 'ready' ? `Write ${r.id} on a paper and photograph it first.` : r.name)}<section class="ticket"><div class="steps tick">${s.items.map(([k, t]) => tick(x.items[k], t, `item:${key}:${k}`)).join('')}</div></section>${sid === 'ready' ? `<section class="ticket">${pic('crosses')}</section>` : ''}`, onward];
 
@@ -145,10 +178,10 @@ S.guide = id => {
   return [`${bar('#/guide')}${head(g.title, g.lead)}${(g.dg || []).map(k => `<section class="ticket">${pic(k)}</section>`).join('')}${g.steps ? `<section class="ticket">${list(g.steps)}</section>` : ''}`, nx ? go(nx.title, `data-go="#/guide/${nx.id}"`) : ''];
 };
 S.leave = () => {
-  const h = D().house, rs = D().rooms.map(r => [r, musts(r)]).filter(([, m]) => m.length), n = rs.length + HOUSE_NUMBERS.slice(0, 4).filter(k => !h.numbers[k]).length + HOUSE_CHECKS.filter(c => !h.checks[c[0]]).length;
-  return [`${bar('#/')}${head('Before you leave', n ? `${n} thing${n > 1 ? 's' : ''} still open` : 'Everything is done. You can go.')}${rs.length ? `<section class="ticket"><div class="steps">${rs.map(([r, m]) => step('now', r.type.replace(' ', ''), r.name, `${m.length} step${m.length > 1 ? 's' : ''} open`, `data-go="#/room/${r.id}"`)).join('')}</div></section>` : ''}
+  const h = D().house, rs = D().rooms.map(r => [r, musts(r)]).filter(([, m]) => m.length), n = rs.length  + HOUSE_CHECKS.filter(c => !h.checks[c[0]]).length;
+  return [`${bar('#/')}${head('Before you leave', n ? `${n} thing${n > 1 ? 's' : ''} still open` : 'Everything is done. You can go.')}${rs.length ? `<section class="ticket"><div class="steps">${rs.map(([r, m]) => step('now', r.type.replace(' ', ''), r.name, `${m.length} still missing`, `data-go="#/room/${r.id}"`)).join('')}</div></section>` : ''}
   <section class="ticket"><div class="steps tick">${HOUSE_CHECKS.map(([k, t]) => tick(h.checks[k], t, `hc:${k}`)).join('')}</div></section>
-  <section class="ticket">${pic('joinRooms')}<hr><div class="nums two">${HOUSE_NUMBERS.map(k => num(k, `house.numbers.${k}`, h.numbers[k])).join('')}</div></section>`, ''];
+  ${D().rooms.some(r => r.measure.P) ? `<section class="ticket">${pic('joinRooms')}<hr><div class="nums two">${HOUSE_NUMBERS.map(k => num(k, `house.numbers.${k}`, h.numbers[k])).join('')}</div></section>` : ''}`, ''];
 };
 S.copy = () => { const b = D().backup; return [`${bar('#/')}${head('Save a copy', b.at ? `Last one ${ago(b.at)}, ${b.changes} change${b.changes === 1 ? '' : 's'} since.` : 'Everything is only on this iPhone. Save a copy every evening.')}<section class="ticket">${list(['Tap Save, then Save to Files.', 'Your photos are not in it. They stay in the Photos app.'])}</section><div class="pills"><label class="pill">Open a copy<input type="file" id="imp" accept=".json,.txt,application/json,text/plain" hidden></label></div><div id="older"></div>`, go('Save', 'data-act="export"', 'save')]; };
 async function showOlder() {
@@ -158,8 +191,8 @@ async function showOlder() {
 
 /* ---------- moving around ---------- */
 const parts = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-const room = () => { const p = parts(); return p[0] === 'room' ? roomOf(p[1]) : null; };
-const build = () => { const [a = 'rooms', b, c] = parts(); return a === 'room' ? (c ? S.step(b, c) : S.room(b)) : ['new', 'settings', 'guide', 'leave', 'copy'].includes(a) ? S[a](b) : S.rooms(); };
+const room = () => { const p = parts(); return ['room', 'more', 'shot'].includes(p[0]) ? roomOf(p[1]) : null; };
+const build = () => { const [a = 'rooms', b, c] = parts(); return a === 'room' ? (c ? S.step(b, c) : S.room(b)) : a === 'shot' ? S.shot(b, c) : a === 'more' ? S.more(b) || S.rooms() : ['new', 'settings', 'guide', 'leave', 'copy'].includes(a) ? S[a](b) : S.rooms(); };
 // After a tick only that line, the subtitle and the button change, so the tick can fade in.
 function soft() {
   const [page, cta] = build(), t = document.createElement('template'); t.innerHTML = page; dock.innerHTML = cta;
@@ -169,7 +202,7 @@ function soft() {
 function render(arrive) {
   const a = parts()[0], y = scrollY, [page, cta] = build();
   view.className = (cta ? 'cta ' : '') + (arrive ? 'in' : ''); view.innerHTML = page; dock.innerHTML = cta; dock.hidden = !cta;
-  scrollTo(0, arrive ? 0 : y); if (a === 'copy') showOlder(); ticktock();
+  scrollTo(0, arrive ? 0 : y); if (a === 'copy') showOlder(); ticktock(); showPhotos(); if (a === 'room' || a === 'shot') prepare();
 }
 function ticktock() { const t = $('time[data-since]'); if (t) { const s = Math.max(0, Math.floor((Date.now() - new Date(t.dataset.since)) / 1000)); t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; } }
 setInterval(ticktock, 1000);
@@ -178,7 +211,21 @@ const commit = (again = true) => { store.save().then(ok => { if (!ok) toast(stor
 const ticked = () => { commit(false); soft(); };
 const setPath = (o, path, v) => { const [a, ...rest] = path.split('.'); if (!rest.length) { o[a] = v; return; } setPath((o[a] ??= {}), rest.join('.'), v); };
 
+const newRoom = t => {
+  const d = D(), floor = floorPick && d.floors.some(f => f.id === floorPick) ? floorPick : d.floors[0].id, k = d.rooms.filter(q => q.type === t).length, n = 1 + Math.max(0, ...d.rooms.filter(q => q.floor === floor).map(q => +q.id.split('-R')[1])), id = `${floor}-R${String(n).padStart(2, '0')}`;
+  d.rooms.push({ id, floor, name: k ? `${t} ${k + 1}` : t, type: t, w: 5, d: 4, walls: 4, dias: 2, shots: {}, steps: {}, measure: {}, extra: {}, openings: [], objects: [], notes: '', measureNotes: '' }); commit(false); location.replace(`#/room/${id}`);
+};
 const A = {
+  addroom: t => newRoom(t),
+  floor: f => { if (f === '+') { const name = prompt('Name of the floor', D().floors.length === 1 ? 'Upstairs' : ''); if (!name?.trim()) return; f = 'F' + (1 + Math.max(...D().floors.map(x => +x.id.slice(1)))); D().floors.push({ id: f, name: name.trim() }); } floorPick = f; commit(); },
+  none: (id, sid) => { const x = shot(roomOf(id), sid); x.none = !x.none; commit(); },
+  video: (id, sid) => { const x = shot(roomOf(id), sid); x.done = !x.done; ticked(); },
+  retake: async (id, sid) => { const x = shot(roomOf(id), sid); if (!x.n || !confirm('Delete this photo?')) return; const k = `${id}/${sid}/${x.n}`; await pics.drop(k); forget(k); x.n--; x.warn = ''; commit(); },
+  share: async id => {
+    const r = roomOf(id); if (ready?.id !== id) { toast('One second, then tap again'); return prepare(); } const { files } = ready, ok = () => { r.saved = { at: store.now(), n: taken(r) }; commit(); toast('Photos saved'); };
+    if (navigator.canShare?.({ files })) { try { await navigator.share({ files }); ok(); } catch (e) { if (e.name !== 'AbortError') toast('That did not work. Try again.'); } return; }
+    for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30e3); await new Promise(z => setTimeout(z, 150)); } ok();
+  },
   start: (id, sid) => { const r = roomOf(id), t = store.now(); D().rooms.forEach(q => Object.values(q.steps).forEach(x => { const p = x.passes?.at(-1); if (p && !p.end) p.end = t; })); st(r, sid).passes.push({ start: t, end: null }); commit(); },
   stop: (id, sid) => { const x = st(roomOf(id), sid); x.passes.at(-1).end = store.now(); x.done = true; commit(); toast('Saved'); },
   item: (id, sid, k) => { const x = st(roomOf(id), sid); x.items[k] = !x.items[k]; x.done = STEPS.find(s => s.id === sid).items.every(i => x.items[i[0]]); ticked(); },
@@ -186,7 +233,7 @@ const A = {
   hc: k => { D().house.checks[k] = !D().house.checks[k]; ticked(); },
   wall: (id, n) => { const r = roomOf(id); r.walls = Math.min(12, Math.max(4, walls(r) + +n)); r.dias = r.walls - 2; commit(); },
   delpass: (id, sid, i) => { if (!confirm('Delete this time?')) return; const x = st(roomOf(id), sid); x.passes.splice(+i, 1); x.done = x.passes.some(p => p.end); commit(); },
-  delroom: id => { const r = roomOf(id); if (confirm(`Delete ${r.name} and its measurements?`)) store.keepOlder(JSON.parse(JSON.stringify(D()))).then(() => { D().rooms = D().rooms.filter(q => q !== r); store.save(); to('#/'); }); },
+  delroom: id => { const r = roomOf(id); if (confirm(`Delete ${r.name} with its photos and numbers?`)) pics.dropRoom(r.id).then(() => store.keepOlder(JSON.parse(JSON.stringify(D())))).then(() => { urls.clear(); D().rooms = D().rooms.filter(q => q !== r); store.save(); to('#/'); }); },
   addopen: (id, kind) => { const r = roomOf(id), n = 1 + Math.max(0, ...r.openings.filter(o => o.kind === kind).map(o => +o.id.slice(1))); r.openings.push({ id: kind[0] + n, kind, wall: 'A' }); commit(); },
   delopen: (id, i) => { if (confirm('Delete this one?')) { roomOf(id).openings.splice(+i, 1); commit(); } },
   obj: (id, i, k) => { const o = roomOf(id).objects[+i]; o[k] = !o[k]; ticked(); },
@@ -212,6 +259,11 @@ document.addEventListener('input', e => {
   if ($('#chk')) $('#chk').innerHTML = say(roomCheck(r)); r.openings.forEach((o, i) => { const el = $(`#op${i}`); if (el) el.innerHTML = say(openingCheck(r, o)); });
 });
 document.addEventListener('change', async e => {
+  if (e.target.dataset.shot) {
+    const f = e.target.files[0], [id, sid] = e.target.dataset.shot.split('/'); if (!f) return; toast('Checking the photo');
+    try { const c = await pics.check(f), x = shot(roomOf(id), sid), k = `${id}/${sid}/${x.n + 1}`; await pics.put(k, { blob: f, small: c.small, at: store.now(), W: c.W, H: c.H }); forget(k); x.n++; x.none = false; x.warn = c.warn; commit(false); if (parts()[2] === sid) render(true); toast(c.warn ? 'Look at the photo' : 'Photo is in'); }
+    catch (err) { toast(err?.name === 'QuotaExceededError' ? 'No space left. Save the photos first.' : 'That photo could not be opened'); } return;
+  }
   if (e.target.id !== 'imp') return;
   try { const d = JSON.parse(await e.target.files[0].text()); if (!store.valid(d)) throw 0; if (confirm(`Open this copy with ${d.rooms.length} room${d.rooms.length === 1 ? '' : 's'}? It replaces what is here now.`)) { delete d.exportedAt; await store.replace(d); to('#/'); toast('Copy opened'); } } catch { toast('This is not a copy from this app'); }
   e.target.value = '';
@@ -219,12 +271,6 @@ document.addEventListener('change', async e => {
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, v = Object.fromEntries(new FormData(f));
   if (f.dataset.form === 'object') { const l = room().objects; l.push({ id: 'O' + String(1 + Math.max(0, ...l.map(o => +o.id.slice(1)))).padStart(2, '0'), name: v.name.trim() }); commit(); return; }
-  const size = (s, def) => { const n = parseFloat(String(s).replace(',', '.')); return n > 0 ? Math.min(30, Math.max(0.8, n)) : def; };
-  let floor = v.floor; const d = D();
-  if (floor === '+') { const name = prompt('Name of the floor', d.floors.length === 1 ? 'Upstairs' : ''); if (!name?.trim()) return; floor = 'F' + (1 + Math.max(...d.floors.map(x => +x.id.slice(1)))); d.floors.push({ id: floor, name: name.trim() }); }
-  const n = 1 + Math.max(0, ...d.rooms.filter(q => q.floor === floor).map(q => +q.id.split('-R')[1])), id = `${floor}-R${String(n).padStart(2, '0')}`;
-  d.rooms.push({ id, floor, name: v.name.trim() || v.type, type: v.type, w: size(v.w, 5), d: size(v.d, 4), walls: 4, dias: 2, steps: {}, measure: {}, extra: {}, openings: [], objects: [], notes: '', measureNotes: '' });
-  commit(false); location.replace(`#/room/${id}`);
 });
 addEventListener('focusin', e => { if (e.target.matches('input:not([type=file]),textarea')) dock.style.display = 'none'; });
 addEventListener('focusout', () => { dock.style.display = ''; });
